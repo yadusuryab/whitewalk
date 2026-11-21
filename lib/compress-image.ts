@@ -1,6 +1,7 @@
 // lib/compress-image.ts
 const MAX_PIXELS = 16_000_000; // safe for iOS Safari
 
+
 async function loadSource(file: File): Promise<{ src: CanvasImageSource; w: number; h: number; close: () => void }> {
   try {
     const bmp = await createImageBitmap(file);
