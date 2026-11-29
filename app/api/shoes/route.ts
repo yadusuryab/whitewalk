@@ -11,8 +11,8 @@ export async function GET(req: NextRequest) {
     includeDisabled: p.get("all") === "1",
     pairs: p.get("pairs") ? Number(p.get("pairs")) : null,
   });
-  const missing = data?.filter((d: any) => !d.imageUrl) ?? [];
-console.log("missing images:", missing.map((d: any) => ({ id: d._id, name: d.productName })));
+//   const missing = data?.filter((d: any) => !d.imageUrl) ?? [];
+// console.log("missing images:", missing.map((d: any) => ({ id: d._id, name: d.productName })));
   return NextResponse.json(data, {
     headers: {
       "Cache-Control": "public, s-maxage=86400, stale-while-revalidate=604800",
