@@ -1,16 +1,16 @@
-// lib/vehicleQueries.ts  (client safe, calls your cached API)
-const mem = new Map<string, { data: any; t: number }>();
-const TTL = 10 * 60 * 1000;
+// lib/vehicleQueries.ts
+import { cache } from "react";
 
-async function cached<T>(key: string, url: string): Promise<T | undefined> {
-  const hit = mem.get(key);
-  if (hit && Date.now() - hit.t < TTL) return hit.data;
+const BASE =
+  typeof window === "undefined"
+    ? process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000"
+    : "";
+
+async function load<T>(url: string, revalidate = 600): Promise<T | undefined> {
   try {
-    const res = await fetch(url);
+    const res = await fetch(`${BASE}${url}`, { next: { revalidate } });
     if (!res.ok) throw new Error(String(res.status));
-    const data = await res.json();
-    mem.set(key, { data, t: Date.now() });
-    return data;
+    return await res.json();
   } catch (e) {
     console.error("Fetch error:", url, e);
     return undefined;
@@ -31,11 +31,13 @@ export const getAllShoes = (
     ...(includeDisabled ? { all: "1" } : {}),
     ...(pairs ? { pairs: String(pairs) } : {}),
   }).toString();
-  return cached(`shoes-${qs}`, `/api/shoes?${qs}`);
+  return load(`/api/shoes?${qs}`);
 };
 
-export const getShoeById = (id: string) =>
-  cached<any>(`shoe-${id}`, `/api/shoes/${encodeURIComponent(id)}`);
+// React cache() dedupes the call between generateMetadata and the page
+export const getShoeById = cache((id: string) =>
+  load<any>(`/api/shoes/${encodeURIComponent(id)}`)
+);
 
 export const getReviewImages = async (): Promise<string[]> =>
-  (await cached<string[]>("reviews", "/api/reviews2")) ?? [];
+  (await load<string[]>("/api/reviews2")) ?? [];

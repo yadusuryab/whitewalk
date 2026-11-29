@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CustomerDetailsForm } from "@/components/checkout/checkout-form";
 import { ManualPayment } from "@/components/checkout/manual-payment";
-import { site } from "@/lib/site-config";
 import { compressImage } from "@/lib/compress-image";
 import { fbTrackCustom } from "@/lib/fbq";
 import { display, H2, LivePill, PillCTA } from "@/components/checkout/ui";
@@ -33,6 +32,13 @@ import { CheckoutStep, CustomerDetails } from "@/lib/types/checkout";
 import { getExpectedDelivery } from "@/lib/checkout-utils";
 import { EmptyCart } from "@/components/checkout/empty-cart";
 import { PaymentStep } from "@/components/checkout/payment-step";
+import { site } from "@/lib/site-config";
+import { checkoutMode } from "@/lib/site-config/checkoutMode";
+
+// 👈 NEW: resolved at build time from NEXT_PUBLIC_CHECKOUT_MODE.
+// "whatsapp" => WhatsApp checkout (no UPI screenshot step).
+// Anything else => the existing manual UPI / COD flow.
+const IS_WHATSAPP = checkoutMode === "whatsapp";
 
 const REQUIRED_FIELDS = [
   "name",
@@ -266,7 +272,43 @@ export default function CheckoutPage() {
 
   const goToDetailsStep = () => setCurrentStep("details");
 
-  // ---------- Place order ----------
+  // 👈 NEW: shared by the manual-order and whatsapp-order requests
+  const buildLines = () => {
+    const lines: {
+      productId: string;
+      selectedSize: string | undefined;
+      isFreeItem: boolean;
+    }[] = [
+      {
+        productId: mainProduct._id,
+        selectedSize: mainProduct.selectedSize,
+        isFreeItem: false,
+      },
+    ];
+    if (pairCount >= 2 && freeProduct) {
+      lines.push({
+        productId: freeProduct._id,
+        selectedSize: freeProduct.selectedSize,
+        isFreeItem: pairCount === 2,
+      });
+    }
+    return lines;
+  };
+
+  // 👈 NEW: same payload shape the manual-order route already receives
+  const buildPayload = () => ({
+    lines: buildLines(),
+    pairCount,
+    // 3rd pair: random pair, warehouse picks by stock. Only size is known.
+    randomThird: isRandomThird ? { size: randomThirdSize } : null,
+    customerDetails,
+    shippingMethod,
+    addShoeCleaner: shoeCleanerAddon && addShoeCleaner,
+    expectedDeliveryLabel: activeDelivery.label,
+    clientAmount: totalAmount,
+  });
+
+  // ---------- Place order (manual UPI / COD) ----------
   const placeOrder = async () => {
     if (!isCod && !screenshot) {
       toast.error("Upload your payment screenshot");
@@ -282,35 +324,8 @@ export default function CheckoutPage() {
     setFormErrors([]);
 
     try {
-      const lines: {
-        productId: string;
-        selectedSize: string | undefined;
-        isFreeItem: boolean;
-      }[] = [
-        {
-          productId: mainProduct._id,
-          selectedSize: mainProduct.selectedSize,
-          isFreeItem: false,
-        },
-      ];
-      if (pairCount >= 2 && freeProduct) {
-        lines.push({
-          productId: freeProduct._id,
-          selectedSize: freeProduct.selectedSize,
-          isFreeItem: pairCount === 2,
-        });
-      }
-
       const payload = {
-        lines,
-        pairCount,
-        // 3rd pair: random pair, warehouse picks by stock. Only size is known.
-        randomThird: isRandomThird ? { size: randomThirdSize } : null,
-        customerDetails,
-        shippingMethod,
-        addShoeCleaner: shoeCleanerAddon && addShoeCleaner,
-        expectedDeliveryLabel: activeDelivery.label,
-        clientAmount: totalAmount,
+        ...buildPayload(),
         utr: isCod ? null : utr.trim() || null,
       };
 
@@ -347,6 +362,115 @@ export default function CheckoutPage() {
     }
   };
 
+  // 👈 NEW: WhatsApp checkout. Saves the order on the server (WA- prefix),
+  // then opens WhatsApp with the server-calculated total.
+  const buildWhatsAppMessage = (orderId: string, serverTotal: number) => {
+    const origin = 'https://whitewalk.shop';
+    const pairs: string[] = [
+      `*PAIR 1 :* ${origin}/p/${mainProduct._id}\nSize: ${mainProduct.selectedSize || "N/A"}`,
+    ];
+    if (pairCount >= 2 && freeProduct) {
+      pairs.push(
+        `*PAIR 2 :* ${origin}/p/${freeProduct._id}\nSize: ${freeProduct.selectedSize || "N/A"}`,
+      );
+    }
+    if (isRandomThird) {
+      pairs.push(
+        `*PAIR 3 :* Random pair (we pick by stock)\nSize: ${randomThirdSize || "N/A"}`,
+      );
+    }
+
+    const c = customerDetails;
+    const shippingParts = [
+      shippingCharge === 0
+        ? "Free (Prepaid)"
+        : `₹${shippingCharge} (${isCod ? "COD" : "Prepaid"})`,
+    ];
+
+    return [
+      `*ORDER CONFIRMATION – ${pairCount} ${pairCount === 1 ? "PAIR" : "PAIRS"}*`,
+      `Order ID: ${orderId}`,
+      ``,
+      `*CUSTOMER INFORMATION*`,
+      `Name: ${c.name}`,
+      `Instagram ID: ${c.instagramId || "N/A"}`,
+      `Address: ${c.address}`,
+      `District: ${c.district}`,
+      `State: ${c.state}`,
+      `Pincode: ${c.pincode}`,
+      `Landmark: ${c.landmark || "N/A"}`,
+      `Phone 1: ${c.contact1}`,
+      `Alternative Phone 2: ${c.contact2 || "N/A"}`,
+      ``,
+      `*PRODUCT DETAILS*`,
+      ``,
+      pairs.join("\n\n"),
+      ``,
+      `*PAYMENT SUMMARY*`,
+      `- Product Price: ₹${subtotal}`,
+      cleanerCharge > 0
+        ? `- Add-on: Shoe Cleaner (+₹${SHOE_CLEANER_PRICE})`
+        : null,
+      freeSocksOffer ? `- Free Flame Socks included` : null,
+      `- Shipping: ${shippingParts.join("")}`,
+      `- Payment: ${isCod ? "Cash on Delivery" : "Prepaid (send payment after we confirm)"}`,
+      ``,
+      `*Total Amount Payable: ₹${serverTotal}* ✅`,
+    ]
+      .filter((l) => l !== null)
+      .join("\n");
+  };
+
+  const placeWhatsAppOrder = async () => {
+    if (isRandomThird && !randomThirdSize) {
+      setFormErrors(["Select a size for your 3rd pair and try again."]);
+      return;
+    }
+
+    setIsLoading(true);
+    setFormErrors([]);
+
+    try {
+      const res = await fetch("/api/checkout/whatsapp-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(buildPayload()),
+      });
+
+      const text = await res.text();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let data: any;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        throw new Error(
+          `Server returned ${res.status} (not JSON). Check that /api/checkout/whatsapp-order exists.`,
+        );
+      }
+      if (!res.ok) throw new Error(data?.error || "Could not place order");
+
+      // Payment isn't confirmed yet, so this is a custom event, not Purchase
+      fbTrackCustom("WhatsAppOrder", {
+        value: data.totalAmount,
+        currency: "INR",
+      });
+
+      const message = buildWhatsAppMessage(
+        data.humanOrderId,
+        data.totalAmount ?? totalAmount,
+      );
+      localStorage.removeItem("cart");
+      window.dispatchEvent(new Event("cartUpdated"));
+      // Navigate (not window.open): after an await, popups are blocked on iOS
+      window.location.href = `https://wa.me/${site.phone}?text=${encodeURIComponent(message)}`;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } catch (e: any) {
+      setFormErrors([e?.message || "Could not place order. Try again."]);
+      setIsLoading(false);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
   const goToPay = () => {
     setTouched((prev) => {
       const next = { ...prev };
@@ -354,6 +478,13 @@ export default function CheckoutPage() {
       return next;
     });
     if (!isFormValid) return;
+
+    // 👈 NEW: WhatsApp site skips the UPI/screenshot step entirely
+    if (IS_WHATSAPP) {
+      placeWhatsAppOrder();
+      return;
+    }
+
     if (isCod) {
       placeOrder();
       return;
@@ -426,7 +557,7 @@ export default function CheckoutPage() {
                 onContinue={goToDetailsStep}
               />
             </>
-          ) : showPay && !isCod ? (
+          ) : showPay && !isCod && !IS_WHATSAPP ? (
             <div>
               <button
                 type="button"
@@ -496,7 +627,7 @@ export default function CheckoutPage() {
       {currentStep === "details" && (
         <div className="fixed bottom-0 left-0 right-0 border-t border-neutral-200 bg-white/90 py-3 backdrop-blur-md duration-500 animate-in slide-in-from-bottom-full">
           <div className="container mx-auto max-w-2xl px-5 sm:px-8">
-            {showPay && !isCod ? (
+            {showPay && !isCod && !IS_WHATSAPP ? (
               <PillCTA
                 onClick={placeOrder}
                 loading={isLoading}
@@ -507,11 +638,15 @@ export default function CheckoutPage() {
             ) : (
               <>
                 <PillCTA onClick={goToPay} loading={isLoading}>
-                  {isCod
+                  {IS_WHATSAPP
                     ? isLoading
-                      ? "Placing order…"
-                      : `Place order · Pay ₹${totalAmount} on delivery`
-                    : `Pay ₹${totalAmount}`}
+                      ? "Preparing order…"
+                      : `Order via WhatsApp · ₹${totalAmount}`
+                    : isCod
+                      ? isLoading
+                        ? "Placing order…"
+                        : `Place order · Pay ₹${totalAmount} on delivery`
+                      : `Pay ₹${totalAmount}`}
                 </PillCTA>
                 {!isFormValid && (
                   <p className="mt-2 text-center text-xs font-semibold text-red-500">
@@ -521,6 +656,9 @@ export default function CheckoutPage() {
               </>
             )}
             <p className="mt-2 text-center text-xs font-medium text-neutral-500">
+              {IS_WHATSAPP
+                ? "You'll be redirected to WhatsApp to confirm · "
+                : ""}
               Estimated delivery {activeDelivery.label}
             </p>
           </div>

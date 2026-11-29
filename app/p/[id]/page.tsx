@@ -1,24 +1,28 @@
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { MessageCircle, PhoneCall } from "lucide-react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { urlFor } from "@/sanityClient";
-import { Badge } from "@/components/ui/badge";
+import {
+  ChevronDown,
+  ChevronRight,
+  Truck,
+  ShieldCheck,
+  Headphones,
+} from "lucide-react";
 import { site } from "@/lib/site-config";
-import { getShoeById } from "@/lib/vehicleQueries"; // Make sure this is optimized
+import { getShoeById } from "@/lib/vehicleQueries";
 import ProductCarousel from "@/components/product/product-carousel";
-import SHeading from "@/components/utils/section-heading";
 import AddToCartButton from "@/components/cart/cart-buttons/add-to-cart";
 
 interface ProductProps {
   params: Promise<{ id: string }>;
 }
 
-// Optimized metadata generation
+const formatINR = (n?: number | null) =>
+  typeof n === "number" ? `₹${n.toLocaleString("en-IN")}` : "";
+
 export async function generateMetadata({ params }: ProductProps): Promise<Metadata> {
-  const resolvedParams = await params;
-  const product = await getShoeById(resolvedParams.id);
+  const { id } = await params;
+  const product = await getShoeById(id);
 
   if (!product) {
     return {
@@ -28,146 +32,153 @@ export async function generateMetadata({ params }: ProductProps): Promise<Metada
   }
 
   const { productName, price } = product;
-  const ogDescription = `${productName} - ₹${price.toLocaleString()}. Buy now!`;
+  const ogDescription = `${productName}${price != null ? ` - ${formatINR(price)}` : ""}. Buy now!`;
 
   return {
     title: `${productName} - ${site.name}`,
     description: ogDescription,
-    openGraph: {
-      title: productName,
-      description: ogDescription,
-      // Remove heavy image processing for metadata
-    },
+    openGraph: { title: productName, description: ogDescription },
   };
 }
 
-// Optimized product page component
+const PERKS = [
+  { icon: Truck, title: "UPI · Cards · COD", sub: "Pay your way" },
+  { icon: ShieldCheck, title: "Secure checkout", sub: "Powered by Razorpay" },
+  { icon: Headphones, title: "Easy support", sub: "We're a message away" },
+];
+
 export default async function ProductPage({ params }: ProductProps) {
-  const resolvedParams = await params;
-  const product = await getShoeById(resolvedParams.id);
+  const { id } = await params;
+  const product = await getShoeById(id);
 
   if (!product) return notFound();
 
-  // Destructure only what we need
-  const { 
-    productName, 
-    shoeBrand, 
-    category, 
-    sizes, 
-    colorVariants, 
-    images, 
-    description, 
-    madeIn, 
-    price, 
-    isOffer, 
-    offerPrice, 
-    buyOneGetOne 
+  const {
+    productName,
+    shoeBrand,
+    category,
+    sizes,
+    colorVariants,
+    images,
+    description,
+    madeIn,
+    price,
+    isOffer,
+    offerPrice,
   } = product;
 
-  // Optimized WhatsApp message - minimal content
-  const message = `Hi, I want ${productName} (${category}). Size? ${process.env.NEXT_PUBLIC_BASE_URL}/p/${resolvedParams.id}`;
+  const showOffer = isOffer && typeof offerPrice === "number" && typeof price === "number";
+
+  const specs = [
+    { label: "Brand", value: shoeBrand },
+    { label: "Category", value: category },
+    { label: "Made in", value: madeIn },
+    { label: "Colours", value: colorVariants?.join(", ") },
+    { label: "Sizes (UK)", value: sizes?.join(", ") },
+  ].filter((s) => s.value);
 
   return (
-    <div className="md:mx-28 mx-4">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        
-        {/* Optimized Product Carousel */}
-        <ProductCarousel 
-          images={images} 
-          productName={productName} 
-        />
+    <main className="max-w-7xl mx-auto px-4 md:px-8 pb-28 md:pb-16">
+      <nav
+        aria-label="Breadcrumb"
+        className="flex w-fit items-center gap-1.5 text-xs text-muted-foreground py-4 md:py-6"
+      >
+        <Link href="/" className="hover:text-foreground transition-colors">
+          Home
+        </Link>
+        <ChevronRight className="size-3 shrink-0" />
+        <Link href="/offer?pair=one" className="hover:text-foreground transition-colors">
+          One Pair Offer
+        </Link>
+        <ChevronRight className="size-3 shrink-0" />
+        <span className="text-foreground font-medium truncate max-w-[40vw]">
+          {productName}
+        </span>
+      </nav>
 
-        {/* Product Details - Minimal re-renders */}
-        <div className="space-y-4">
-          {/* Product Header */}
-          <div>
-            <p className="uppercase text-sm font-semibold text-muted-foreground">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-14">
+        <div className="lg:col-span-7 lg:sticky lg:top-24 self-start">
+          <div className="rounded-3xl overflow-hidden bg-muted">
+            <ProductCarousel images={images ?? []} productName={productName} />
+          </div>
+        </div>
+
+        <div className="lg:col-span-5">
+          <div className="space-y-4">
+            <span className="text-xs font-medium tracking-wide text-muted-foreground">
               {shoeBrand || site.name}
-            </p>
-            <h1 className="text-xl md:text-2xl font-bold uppercase">{productName}</h1>
-          </div>
+            </span>
+            <h1 className="text-2xl md:text-4xl font-bold leading-tight tracking-tight">
+              {productName}
+            </h1>
 
-          {/* Badges */}
-          <div className="flex flex-wrap gap-2 items-center">
-            <Badge className="rounded-md text-xs">{category?.toUpperCase()}</Badge>
-            <Badge className="rounded-md text-xs" variant={'secondary'}>
-              Sizes: {sizes?.slice(0, 3).join(", ")}{sizes?.length > 3 ? "..." : ""}
-            </Badge>
-          </div>
-
-          {/* Optimized Price Section */}
-          <div>
-            {isOffer ? (
+            {/* Price */}
+            {showOffer ? (
               <div className="flex items-center gap-3">
-                <p className="font-bold text-xl">₹{offerPrice.toLocaleString("en-IN")}</p>
+                <p className="font-bold text-2xl">{formatINR(offerPrice)}</p>
                 <p className="text-lg text-muted-foreground line-through">
-                  ₹{price.toLocaleString("en-IN")}
+                  {formatINR(price)}
                 </p>
                 <span className="text-sm font-bold text-green-600">
                   {Math.round(((price - offerPrice) / price) * 100)}% OFF
                 </span>
               </div>
             ) : (
-              <p className="font-bold text-xl">₹{price.toLocaleString("en-IN")}</p>
+              price != null && <p className="font-bold text-2xl">{formatINR(price)}</p>
             )}
           </div>
 
-          {/* BOGO Badge - Simple */}
-          {buyOneGetOne && (
-            <Badge variant="default" className="bg-green-600 text-white">
-              🎁 Buy 1 Get 1 Free
-            </Badge>
-          )}
+          <div className="h-px bg-border my-6" />
 
-          {/* Action Buttons */}
-          <div className="grid grid-cols-2 gap-3">
-            <Link 
-              href={`tel:${site.phone}`} 
-              className="block"
-              prefetch={false}
-            >
-              <Button className="w-full" variant="outline" size="lg">
-                <PhoneCall className="h-4 w-4 mr-2" />
-                Call
-              </Button>
-            </Link>
-            
-            <AddToCartButton product={product} />
+          {/* Buy */}
+          {/* <AddToCartButton product={product} /> */}
+
+          {/* Perks */}
+          <div className="grid grid-cols-3 gap-2 mt-6">
+            {PERKS.map(({ icon: Icon, title, sub }) => (
+              <div
+                key={title}
+                className="flex flex-col items-center text-center gap-1.5 rounded-2xl bg-muted px-2 py-4"
+              >
+                <Icon className="h-5 w-5" strokeWidth={1.5} />
+                <span className="text-[11px] font-semibold leading-tight">{title}</span>
+                <span className="text-[10px] text-muted-foreground leading-tight">{sub}</span>
+              </div>
+            ))}
           </div>
 
-          {/* Additional Details - Collapsible would be better */}
-          <div className="space-y-4 text-sm">
-            <div>
-              <SHeading 
-                title="Product Details" 
-                nolink={true} 
-                size="sm"
-              />
-              <p className="text-muted-foreground mt-2 line-clamp-3">
+          {/* Accordions */}
+          <div className="mt-6 space-y-3">
+            <details className="group rounded-2xl border px-4" open>
+              <summary className="flex items-center justify-between py-4 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                <span className="text-sm font-semibold">Description</span>
+                <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform duration-300 group-open:rotate-180" />
+              </summary>
+              <p className="pb-4 text-sm leading-relaxed text-muted-foreground whitespace-pre-line">
                 {description || "No description available."}
               </p>
-            </div>
+            </details>
 
-            {/* Simplified details grid */}
-            <div className="grid grid-cols-2 gap-4">
-              <DetailItem label="Brand" value={shoeBrand} />
-              <DetailItem label="Made In" value={madeIn} />
-              <DetailItem label="Sizes" value={sizes?.join(", ")} />
-              <DetailItem label="Colors" value={colorVariants?.join(", ")} />
-            </div>
+            <details className="group rounded-2xl border px-4">
+              <summary className="flex items-center justify-between py-4 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                <span className="text-sm font-semibold">Details</span>
+                <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform duration-300 group-open:rotate-180" />
+              </summary>
+              <dl className="pb-2 text-sm">
+                {specs.map((s) => (
+                  <div
+                    key={s.label}
+                    className="flex justify-between gap-6 py-3 border-t first:border-t-0"
+                  >
+                    <dt className="text-muted-foreground">{s.label}</dt>
+                    <dd className="font-medium text-right capitalize">{s.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-// Helper component for consistent detail items
-function DetailItem({ label, value }: { label: string; value?: string }) {
-  return (
-    <div>
-      <p className="font-semibold text-muted-foreground text-xs">{label}</p>
-      <p className="text-sm">{value || "N/A"}</p>
-    </div>
+    </main>
   );
 }
