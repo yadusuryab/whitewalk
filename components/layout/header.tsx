@@ -90,7 +90,7 @@ const Header = () => {
               {MARQUEE_ITEMS.map((item, i) => (
                 <span
                   key={`${g}-${i}`}
-                  className="flex items-center text-[11px] font-medium tracking-tight"
+                  className="flex items-center text-md font-semibold tracking-tight"
                 >
                   <span className="mx-4">{item}</span>
                   <span className="h-0.5 w-0.5 rounded-full bg-white/40" />
