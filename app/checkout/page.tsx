@@ -32,10 +32,11 @@ import { CheckoutStep, CustomerDetails } from "@/lib/types/checkout";
 import { getExpectedDelivery } from "@/lib/checkout-utils";
 import { EmptyCart } from "@/components/checkout/empty-cart";
 import { PaymentStep } from "@/components/checkout/payment-step";
+import { PromoCodeInput } from "@/components/checkout/promo-code-input"; // 👈 NEW
 import { site } from "@/lib/site-config";
 import { checkoutMode } from "@/lib/site-config/checkoutMode";
 
-// 👈 NEW: resolved at build time from NEXT_PUBLIC_CHECKOUT_MODE.
+// Resolved at build time from NEXT_PUBLIC_CHECKOUT_MODE.
 // "whatsapp" => WhatsApp checkout (no UPI screenshot step).
 // Anything else => the existing manual UPI / COD flow.
 const IS_WHATSAPP = checkoutMode === "whatsapp";
@@ -82,6 +83,12 @@ export default function CheckoutPage() {
   const [upiIdSetting, setUpiIdSetting] = useState("");
   const [settingsLoaded, setSettingsLoaded] = useState(false);
 
+  // 👈 NEW: promo applied via /api/checkout/validate-promo
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string;
+    discount: number;
+  } | null>(null);
+
   useEffect(() => {
     try {
       const cart = JSON.parse(localStorage.getItem("cart") || "[]");
@@ -93,6 +100,8 @@ export default function CheckoutPage() {
 
   // Settings come from our cached /api/settings route (not Sanity directly)
   // and are kept in sessionStorage so repeat visits cost zero requests.
+  // NOTE: do NOT include promoCodes in that route's response, codes are
+  // validated server-side so customers can't read the full list.
   useEffect(() => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const apply = (d: any) => {
@@ -166,6 +175,16 @@ export default function CheckoutPage() {
 
   const subtotal = offer.basePrice + pair1Extra + pair2Extra + pair3Extra;
 
+  // 👈 NEW: if the product total ever changes, the old discount is stale
+  useEffect(() => {
+    setAppliedPromo(null);
+  }, [subtotal]);
+
+  // 👈 NEW: discount is applied to the product price only (never shipping)
+  const promoDiscount = appliedPromo
+    ? Math.min(appliedPromo.discount, subtotal)
+    : 0;
+
   const isCod = shippingMethod === "cod";
 
   // Raw values by region — independent of the payment method the user picked.
@@ -189,7 +208,8 @@ export default function CheckoutPage() {
   const shippingCharge = offerShipping + codCharge;
   const cleanerCharge =
     shoeCleanerAddon && addShoeCleaner ? SHOE_CLEANER_PRICE : 0;
-  const totalAmount = subtotal + shippingCharge + cleanerCharge;
+  // 👈 CHANGED: subtract the promo discount
+  const totalAmount = subtotal - promoDiscount + shippingCharge + cleanerCharge;
 
   // How much cheaper prepaid is vs COD — same regardless of selection.
   const codSavings = Math.max(0, codFee - prepaidShipping);
@@ -272,7 +292,7 @@ export default function CheckoutPage() {
 
   const goToDetailsStep = () => setCurrentStep("details");
 
-  // 👈 NEW: shared by the manual-order and whatsapp-order requests
+  // Shared by the manual-order and whatsapp-order requests
   const buildLines = () => {
     const lines: {
       productId: string;
@@ -295,7 +315,7 @@ export default function CheckoutPage() {
     return lines;
   };
 
-  // 👈 NEW: same payload shape the manual-order route already receives
+  // Same payload shape the manual-order route already receives
   const buildPayload = () => ({
     lines: buildLines(),
     pairCount,
@@ -305,6 +325,8 @@ export default function CheckoutPage() {
     shippingMethod,
     addShoeCleaner: shoeCleanerAddon && addShoeCleaner,
     expectedDeliveryLabel: activeDelivery.label,
+    // 👈 NEW: server re-validates this code and recomputes the discount
+    promoCode: appliedPromo?.code ?? null,
     clientAmount: totalAmount,
   });
 
@@ -362,10 +384,10 @@ export default function CheckoutPage() {
     }
   };
 
-  // 👈 NEW: WhatsApp checkout. Saves the order on the server (WA- prefix),
+  // WhatsApp checkout. Saves the order on the server (WA- prefix),
   // then opens WhatsApp with the server-calculated total.
   const buildWhatsAppMessage = (orderId: string, serverTotal: number) => {
-    const origin = 'https://whitewalk.shop';
+    const origin = "https://whitewalk.shop";
     const pairs: string[] = [
       `*PAIR 1 :* ${origin}/p/${mainProduct._id}\nSize: ${mainProduct.selectedSize || "N/A"}`,
     ];
@@ -408,6 +430,10 @@ export default function CheckoutPage() {
       ``,
       `*PAYMENT SUMMARY*`,
       `- Product Price: ₹${subtotal}`,
+      // 👈 NEW
+      appliedPromo && promoDiscount > 0
+        ? `- Promo (${appliedPromo.code}): -₹${promoDiscount}`
+        : null,
       cleanerCharge > 0
         ? `- Add-on: Shoe Cleaner (+₹${SHOE_CLEANER_PRICE})`
         : null,
@@ -479,7 +505,7 @@ export default function CheckoutPage() {
     });
     if (!isFormValid) return;
 
-    // 👈 NEW: WhatsApp site skips the UPI/screenshot step entirely
+    // WhatsApp site skips the UPI/screenshot step entirely
     if (IS_WHATSAPP) {
       placeWhatsAppOrder();
       return;
@@ -598,6 +624,17 @@ export default function CheckoutPage() {
             </div>
           )}
 
+          {/* 👈 NEW: promo code box (hidden on the UPI payment screen) */}
+          {!showPay && (
+            <PromoCodeInput
+              subtotal={subtotal}
+              applied={appliedPromo}
+              onApply={setAppliedPromo}
+              onRemove={() => setAppliedPromo(null)}
+              disabled={isLoading}
+            />
+          )}
+
           <OrderSummary
             pairCount={pairCount}
             basePrice={offer.basePrice}
@@ -615,6 +652,14 @@ export default function CheckoutPage() {
             activeDeliveryEnd={activeDelivery.end}
             totalAmount={totalAmount}
           />
+
+          {/* 👈 NEW: discount line (so OrderSummary needs no changes) */}
+          {appliedPromo && promoDiscount > 0 && (
+            <div className="mt-3 flex items-center justify-between rounded-3xl bg-green-50 px-5 py-3 text-sm font-semibold text-green-700">
+              <span>Promo ({appliedPromo.code}) is applied in your total</span>
+              <span>−₹{promoDiscount}</span>
+            </div>
+          )}
 
           {isCod && !showPay && (
             <p className="mt-4 text-center text-sm font-medium text-neutral-500">
