@@ -6,7 +6,7 @@ import { Copy, ImageUp, X, Smartphone } from "lucide-react";
 import { toast } from "sonner";
 import { H2 } from "./ui";
 
-export const MAX_SCREENSHOT_MB = 8;
+export const MAX_SCREENSHOT_MB = 30;
 
 const label = "mb-3 text-sm font-semibold text-neutral-500";
 
