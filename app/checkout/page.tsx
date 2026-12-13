@@ -625,7 +625,7 @@ export default function CheckoutPage() {
           )}
 
           {/* 👈 NEW: promo code box (hidden on the UPI payment screen) */}
-          {!showPay && (
+          {/* {!showPay && (
             <PromoCodeInput
               subtotal={subtotal}
               applied={appliedPromo}
@@ -633,7 +633,7 @@ export default function CheckoutPage() {
               onRemove={() => setAppliedPromo(null)}
               disabled={isLoading}
             />
-          )}
+          )} */}
 
           <OrderSummary
             pairCount={pairCount}
