@@ -1,8 +1,8 @@
 export const BASE_PRICE = 1499;
 export const SHOE_CLEANER_PRICE = 80;
 
-export const ONLINE_DELIVERY_MIN_DAYS = 1;
-export const ONLINE_DELIVERY_MAX_DAYS = 3;
+export const ONLINE_DELIVERY_MIN_DAYS = 3;
+export const ONLINE_DELIVERY_MAX_DAYS = 4;
 export const COD_DELIVERY_MIN_DAYS = 5;
 export const COD_DELIVERY_MAX_DAYS = 7;
 
